@@ -60,15 +60,15 @@ test('revertir un pago solo de interés restaura el período original y cancela 
   assert.equal(db.interests[1].cancelado_por_reversion_pago_id, payment.id);
 });
 
-test('vista previa y pago de solo interés avanzan un mes desde la fecha real del pago', async () => {
+test('vista previa y pago solo de interés conservan el día del vencimiento original', async () => {
   const previewDb = new LoanMemoryClient();
   const preview = await previewLoanPayment(previewDb as never, previewDb.loan.id, '2026-09-11', 150);
-  assert.equal(preview.proximaFecha, '2026-10-11');
+  assert.equal(preview.proximaFecha, '2026-11-01');
   assert.equal(preview.estadoResultante, 'ACTIVO');
   const db = new LoanMemoryClient();
   const payment = await registerLoanPayment(db as never, db.loan.id, { fechaPago: '2026-09-11', monto: 150 });
-  assert.equal(payment.fechaProximoPago, '2026-10-11');
-  assert.equal(db.loan.fecha_proximo_pago, '2026-10-11');
+  assert.equal(payment.fechaProximoPago, '2026-11-01');
+  assert.equal(db.loan.fecha_proximo_pago, '2026-11-01');
   assert.equal(db.loan.capital_pendiente, '1000.00');
 });
 
@@ -130,11 +130,11 @@ test('liquidación total deja el préstamo pagado y no genera otro interés', as
   assert.equal(db.interests.length, 1);
 });
 
-test('pago anticipado conserva períodos distintos aunque coincidan en la misma fecha', async () => {
+test('pago anticipado avanza el vencimiento contractual sin duplicar el período', async () => {
   const db = new LoanMemoryClient();
   await registerLoanPayment(db as never, db.loan.id, { fechaPago: '2026-09-01', monto: 150 });
-  assert.equal(db.loan.fecha_proximo_pago, '2026-10-01');
-  assert.equal(db.interests.filter((interest) => interest.fecha_vencimiento === '2026-10-01').length, 2);
+  assert.equal(db.loan.fecha_proximo_pago, '2026-11-01');
+  assert.equal(db.interests.filter((interest) => interest.fecha_vencimiento === '2026-10-01').length, 1);
   assert.equal(db.pendingInterest(), 150);
 });
 
@@ -181,4 +181,38 @@ test('una segunda reversión se rechaza sin crear movimientos adicionales', asyn
   const movements = db.custodyMovements;
   await assert.rejects(reverseLoanPayment(db as never, db.loan.id, payment.id, { motivo: 'Segunda reversión' }), (error: unknown) => (error as { code?: string }).code === 'INVALID_PAYMENT');
   assert.equal(db.custodyMovements, movements);
+});
+
+
+test('la fecha se ancla al último interés pendiente incluso si el listado ya avanzó el vencimiento', async () => {
+  const db = new LoanMemoryClient();
+  db.loan.fecha_proximo_pago = '2026-12-20';
+  db.interests[0].fecha_vencimiento = '2026-11-20';
+  const preview = await previewLoanPayment(db as never, db.loan.id, '2026-11-21', 150);
+  assert.equal(preview.proximaFecha, '2026-12-20');
+  const payment = await registerLoanPayment(db as never, db.loan.id, { fechaPago: '2026-11-21', monto: 150 });
+  assert.equal(payment.fechaProximoPago, '2026-12-20');
+  assert.equal(db.loan.fecha_proximo_pago, '2026-12-20');
+});
+
+test('intereses pagados el 21 preservan vencimiento pactado el día 20 y reversión restaura estado anterior', async () => {
+  const previewDb = new LoanMemoryClient();
+  previewDb.loan.fecha_proximo_pago = '2026-11-20';
+  previewDb.interests[0].fecha_vencimiento = '2026-11-20';
+  const preview = await previewLoanPayment(previewDb as never, previewDb.loan.id, '2026-11-21', 150);
+  assert.equal(preview.proximaFecha, '2026-12-20');
+  const db = new LoanMemoryClient();
+  db.loan.fecha_proximo_pago = '2026-11-20';
+  db.interests[0].fecha_vencimiento = '2026-11-20';
+  const payment = await registerLoanPayment(db as never, db.loan.id, { fechaPago: '2026-11-21', monto: 150 });
+  assert.equal(payment.fechaProximoPago, '2026-12-20');
+  assert.equal(db.loan.fecha_proximo_pago, '2026-12-20');
+  assert.equal(db.payments[0].fecha_pago, '2026-11-21');
+  assert.equal(db.custody, 1150);
+  await reverseLoanPayment(db as never, db.loan.id, payment.id, { motivo: 'Pago de prueba' });
+  assert.equal(db.loan.fecha_proximo_pago, '2026-11-20');
+  assert.equal(db.loan.capital_pendiente, '1000.00');
+  assert.equal(db.custody, 1000);
+  assert.equal(db.interests[0].saldo_pendiente, '150.00');
+  assert.equal(db.payments[0].revertido_at, 'now');
 });

@@ -292,7 +292,9 @@ export function Custodias() {
                 <p>Responsable de fondos</p>
               </div>
             </div>
-            {partner.custodias.map((custody) => (
+            {[...partner.custodias].sort((a, b) =>
+              (a.actividad === "PRESTAMOS" ? 0 : 1) - (b.actividad === "PRESTAMOS" ? 0 : 1)
+            ).map((custody) => (
               <div className="custody-line fund-line" key={custody.id}>
                 <div>
                   <span>

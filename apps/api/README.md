@@ -1,27 +1,75 @@
 # API de AR Inversiones
 
+API REST de AR Inversiones y servicios compartidos con AR Accesorios.
+
 ## Inicio local
 
-1. Copie `.env.example` como `.env` y defina una clave JWT segura.
-2. Ejecute primero las migraciones de `database/migrations` contra PostgreSQL.
-3. Desde esta carpeta ejecute `npm run dev`.
+1. Copiar `.env.example` como `.env`.
+2. Definir credenciales locales seguras.
+3. Aplicar las migraciones de `database/migrations`.
+4. Instalar dependencias con `npm ci`.
+5. Ejecutar `npm run dev`.
 
-La primera cuenta se crea una sola vez con `POST /api/v1/auth/bootstrap`. Después se usa `POST /api/v1/auth/login`; las demás rutas requieren `Authorization: Bearer <token>`.
+La primera cuenta puede crearse una sola vez mediante `POST /api/v1/auth/bootstrap`. El inicio de sesión usa `POST /api/v1/auth/login`.
 
-## Rutas disponibles en esta etapa
+## Rutas principales
+
+Públicas:
 
 - `GET /api/v1/health`
-- `POST /api/v1/auth/bootstrap`, `POST /api/v1/auth/login`
-- `GET|POST|PATCH /api/v1/catalogo/{clientes,categorias,proveedores,productos}`
-- Imágenes de producto: `GET|PATCH /api/v1/catalogo/productos/:id/imagen`. El `PATCH` recibe JPEG/WebP binario optimizado de hasta 1.5 MB; el listado devuelve solo metadatos y nunca incluye el blob.
-- `GET|POST|PATCH /api/v1/catalogo/usuarios`
-- `GET|POST|PATCH /api/v1/catalogo/socios`
-- Presencia autenticada: `POST /api/v1/presencia/heartbeat` y `GET /api/v1/presencia/activos`. Solo se devuelven identificador y nombre de usuarios activos durante los últimos dos minutos; los heartbeats no generan auditoría.
-- Lecturas protegidas: `/compras`, `/ventas`, `/inventario`, `/prestamos`, `/pagos-prestamo`, `/custodias`, `/movimientos-financieros`, `/gastos`, `/auditorias`, `/auditoria-sistema`, `/sincronizacion`.
-- Fondos: `POST /transferencias-custodia` admite origen y destino independientes, incluso entre socios, y `POST /ajustes-fondo` registra correcciones justificadas sin afectar las métricas de ingresos, gastos o utilidad.
+- autenticación inicial/login
+- `GET /api/v1/tienda/categorias`
+- `GET /api/v1/tienda/productos`
+- `GET /api/v1/tienda/productos/:slug`
+- `GET /api/v1/tienda/imagenes/:id`
+- `GET /api/v1/tienda/checkout-config`
+- `POST /api/v1/tienda/pedidos` cuando el checkout está habilitado
+- `POST /api/v1/tienda/pedidos/:id/comprobante` cuando la carga está habilitada
 
-`POST /api/v1/sincronizacion` recibe lotes de hasta 50 operaciones con UUID de dispositivo e idempotency key. Cada reintento se registra una sola vez en PostgreSQL. Mientras las reglas financieras de etapas posteriores no existan, las operaciones de compra, venta y préstamo quedan en estado `PENDIENTE` para su aplicación validada.
+Autenticadas:
 
-Las escrituras de operaciones financieras responden `501 STAGE_NOT_IMPLEMENTED` hasta que se implementen, con sus reglas aprobadas, en las etapas de inventario/ventas, préstamos, custodias, gastos y sincronización.
+- catálogo administrativo de clientes, categorías, proveedores, productos, usuarios y socios;
+- imágenes de producto;
+- compras y ventas;
+- inventario;
+- préstamos, pagos, reversiones, incobrables y recuperaciones;
+- custodias, transferencias y ajustes;
+- gastos y distribuciones;
+- auditorías de inventario;
+- valorización histórica;
+- dashboard y resumen financiero;
+- presencia;
+- sincronización offline;
+- administración de pedidos web y descarga privada de comprobantes.
 
-Las imágenes no se agregan a la cola offline ni a IndexedDB. El catálogo de texto conserva su copia local actual y muestra el placeholder cuando la imagen autenticada no está disponible. Esta decisión evita base64 pesado y reintentos duplicados; la creación y edición de Productos continúa requiriendo conexión, igual que antes.
+## Sincronización offline
+
+`POST /api/v1/sincronizacion` recibe lotes de hasta 50 operaciones con UUID de dispositivo e idempotency key. Compras, ventas, préstamos, pagos, transferencias, gastos, distribuciones y auditorías soportadas pueden aplicarse server-side dentro de transacciones.
+
+Los reintentos con la misma clave de idempotencia no deben crear duplicados.
+
+## AR Accesorios
+
+La tienda pública comparte datos de productos con AR Inversiones, pero mantiene separación de negocio:
+
+- crear un pedido no crea una venta;
+- no reserva ni descuenta inventario;
+- la confirmación es manual;
+- los métodos de pago dependen de variables de entorno;
+- comprobantes e instrucciones bancarias tienen controles específicos;
+- el panel administrativo está protegido por JWT, cuenta activa y allowlist configurable.
+
+Revisar `src/modules/store-orders/CHECKOUT_README.md`, `ADMIN_README.md` y el `PROJECT_STATUS.md` de la raíz.
+
+## Verificación
+
+```bash
+npm run build
+npm test
+```
+
+Las pruebas PostgreSQL de integración requieren una base de pruebas explícita. No apuntar pruebas a producción.
+
+## Seguridad
+
+No versionar `.env`, secretos JWT, credenciales, claves privadas ni archivos bancarios privados. Confirmar el entorno antes de ejecutar migraciones o pruebas con escritura.

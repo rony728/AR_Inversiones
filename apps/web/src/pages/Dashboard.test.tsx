@@ -60,6 +60,46 @@ describe('actividad reciente del Dashboard', () => {
     apiMock.mockReset();
   });
 
+  it('muestra cliente y permite revertir únicamente el pago seleccionado con motivo obligatorio', async () => {
+    const paymentId = '11111111-1111-4111-8111-111111111111';
+    const loanId = '22222222-2222-4222-8222-222222222222';
+    let reversed = false;
+    const payment = {
+      id: paymentId, prestamo_id: loanId, tipo: 'PAGO_PRESTAMO', fecha: '2026-11-21',
+      monto: '300', descripcion: 'Pago de préstamo · Cliente: Santos Kevin Martínez · interés L 300.00 · capital L 0.00 · extra L 0.00',
+      socio: 'Brian', productos: null,
+    };
+    apiMock.mockImplementation(async (path: string, options?: RequestInit) => {
+      if (path.startsWith('/dashboard?')) return { data: { ...dashboardData, actividad: reversed ? [] : [payment] } };
+      if (path === `/prestamos/${loanId}/pagos/${paymentId}/revertir` && options?.method === 'POST') {
+        expect(JSON.parse(String(options.body))).toEqual({ motivo: 'Pago de prueba' });
+        reversed = true; return { data: {} };
+      }
+      throw new Error(`Ruta inesperada: ${path}`);
+    });
+    await act(async () => root.render(<MemoryRouter><Dashboard /></MemoryRouter>));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector('.recent-activity')?.textContent).toContain('Cliente: Santos Kevin Martínez');
+    const button = container.querySelector('.activity-reverse-button') as HTMLButtonElement;
+    expect(button).toBeTruthy();
+    await act(async () => button.click());
+    const dialog = document.body.querySelector('[aria-label="Revertir pago de préstamo"]')!;
+    expect(dialog.textContent).toContain('L 300.00');
+    const submit = dialog.querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    const textarea = dialog.querySelector('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, 'Pago de prueba');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(submit.disabled).toBe(false);
+    await act(async () => (dialog.querySelector('form') as HTMLFormElement).requestSubmit());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(apiMock.mock.calls.some(([path, options]) => path === `/prestamos/${loanId}/pagos/${paymentId}/revertir` && options?.method === 'POST')).toBe(true);
+    expect(container.querySelector('.recent-activity')?.textContent).toContain('Sin operaciones en este período');
+    expect(document.body.querySelector('[aria-label="Revertir pago de préstamo"]')).toBeNull();
+  });
+
   it('muestra los productos reales y el socio de una venta', async () => {
     await act(async () => root.render(<MemoryRouter><Dashboard /></MemoryRouter>));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });

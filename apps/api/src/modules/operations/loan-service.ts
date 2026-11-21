@@ -681,8 +681,15 @@ export function paymentBreakdown(
 export function nextPaymentDateAfterPayment(
   paymentDate: string,
   remainingCapital: number,
+  latestInterestDue?: string | Date,
 ) {
-  return remainingCapital > 0 ? addMonth(paymentDate) : null;
+  if (remainingCapital <= 0) return null;
+  // pg convierte columnas DATE a objetos Date; conservar el día civil local.
+  const due = latestInterestDue instanceof Date
+    ? `${latestInterestDue.getFullYear()}-${String(latestInterestDue.getMonth() + 1).padStart(2, "0")}-${String(latestInterestDue.getDate()).padStart(2, "0")}`
+    : latestInterestDue;
+  // El calendario depende del período de interés cobrado y no del día del pago.
+  return due ? addMonth(due) : addMonth(paymentDate);
 }
 
 export async function previewLoanPayment(
@@ -712,6 +719,9 @@ export async function previewLoanPayment(
     ? nextPaymentDateAfterPayment(
         paymentDate,
         Number(application.capitalRestante),
+        Number(application.capital) === 0
+          ? interests.at(-1)?.fecha_vencimiento
+          : undefined,
       )
     : null;
   return {
@@ -791,6 +801,9 @@ export async function registerLoanPayment(
     nextPaymentDateAfterPayment(
       input.fechaPago,
       Number(part.capitalRestante),
+      Number(part.capital) === 0
+        ? interests.at(-1)?.fecha_vencimiento
+        : undefined,
     ) ?? loan.fecha_proximo_pago;
   const state: LoanState =
     Number(part.capitalRestante) === 0 ? "PAGADO" : "ACTIVO";

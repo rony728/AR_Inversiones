@@ -38,6 +38,18 @@ describe('administración de fondos', () => {
     expect(container.querySelectorAll('.custody-card')).toHaveLength(3); expect(container.textContent).toContain('Alex'); expect(container.textContent).toContain('Brian'); expect(container.textContent).toContain('Rony'); expect(container.querySelector('.custody-grid')).toBeTruthy(); expect(container.querySelectorAll('button')).toHaveLength(7);
   });
 
+  it('ordena cada tarjeta Préstamos antes de Productos, sin cambiar importe ni botón', () => {
+    const cards = [...container.querySelectorAll('.custody-card')];
+    expect(cards).toHaveLength(3);
+    for (const card of cards) {
+      const labels = [...card.querySelectorAll('.custody-line span')].map((el) => el.textContent?.trim());
+      expect(labels.slice(0, 2)).toEqual(['Préstamos', 'Productos']);
+      expect(card.querySelectorAll('.custody-line button')).toHaveLength(2);
+    }
+    expect(cards[0].textContent).toContain('L 2000.00');
+    expect(cards[0].textContent).toContain('L 1000.00');
+  });
+
   it('transfiere entre socios y actividades, conserva el total y recarga el catálogo', async () => {
     const before = Object.values(balances).reduce((sum, value) => sum + value, 0); const transferButton = [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Transferir')!; await act(async () => (transferButton as HTMLButtonElement).click());
     const dialog = document.body.querySelector('[role="dialog"]')!; const selects = dialog.querySelectorAll('select'); await act(async () => { setValue(selects[2], brian); setValue(selects[3], 'PRESTAMOS'); setValue(dialog.querySelector('input')!, '250'); setValue(dialog.querySelector('textarea')!, 'Redistribución entre socios'); });
@@ -46,13 +58,13 @@ describe('administración de fondos', () => {
   });
 
   it('ajusta un saldo con motivo, muestra la diferencia y recarga la fuente de verdad', async () => {
-    const adjustButton = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('Ajustar saldo'))!; await act(async () => (adjustButton as HTMLButtonElement).click()); const dialog = document.body.querySelector('[role="dialog"]')!; const input = dialog.querySelector('input')!; const textarea = dialog.querySelector('textarea')!;
+    const adjustButton = [...container.querySelectorAll('.custody-card:first-child .custody-line button')][1]!; await act(async () => (adjustButton as HTMLButtonElement).click()); const dialog = document.body.querySelector('[role="dialog"]')!; const input = dialog.querySelector('input')!; const textarea = dialog.querySelector('textarea')!;
     await act(async () => { setValue(input, '1250'); setValue(textarea, 'Diferencia encontrada en efectivo'); }); expect(dialog.textContent).toContain('Aumenta L 250.00'); await act(async () => (dialog.querySelector('form') as HTMLFormElement).requestSubmit()); await flush();
     const request = apiMock.mock.calls.find(([path]) => path === '/ajustes-fondo'); expect(request).toBeTruthy(); expect(JSON.parse(request![1].body)).toMatchObject({ socioId: alex, custodiaId: 'alex-products', nuevoSaldo: 1250, motivo: 'Diferencia encontrada en efectivo' }); expect(container.textContent).toContain('L 1250.00'); expect(apiMock.mock.calls.filter(([path]) => path === '/catalogo/socios').length).toBeGreaterThanOrEqual(2);
   });
 
   it('permite ajustar a saldo negativo y resalta únicamente el monto negativo', async () => {
-    const adjustButton = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('Ajustar saldo'))!; await act(async () => (adjustButton as HTMLButtonElement).click()); const dialog = document.body.querySelector('[role="dialog"]')!; const input = dialog.querySelector('input')!; const textarea = dialog.querySelector('textarea')!;
+    const adjustButton = [...container.querySelectorAll('.custody-card:first-child .custody-line button')][1]!; await act(async () => (adjustButton as HTMLButtonElement).click()); const dialog = document.body.querySelector('[role="dialog"]')!; const input = dialog.querySelector('input')!; const textarea = dialog.querySelector('textarea')!;
     expect(input.hasAttribute('min')).toBe(false); expect(dialog.textContent).toContain('positivo, cero o negativo'); await act(async () => { setValue(input, '-3000'); setValue(textarea, 'test de negativo'); }); expect(dialog.textContent).toContain('Disminuye L 4000.00'); await act(async () => (dialog.querySelector('form') as HTMLFormElement).requestSubmit()); await flush();
     const request = apiMock.mock.calls.find(([path]) => path === '/ajustes-fondo'); expect(request).toBeTruthy(); expect(JSON.parse(request![1].body)).toMatchObject({ socioId: alex, custodiaId: 'alex-products', nuevoSaldo: -3000, motivo: 'test de negativo' }); const negative = container.querySelector('.fund-balance-negative'); expect(negative?.textContent).toContain('-3000.00'); expect(negative?.closest('.custody-card')?.classList.contains('fund-balance-negative')).toBe(false);
   });

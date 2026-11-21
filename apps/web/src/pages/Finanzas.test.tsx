@@ -22,6 +22,21 @@ describe('vista previa de distribución de utilidad', () => {
   });
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); apiMock.mockReset(); vi.restoreAllMocks(); });
 
+  it('muestra los saldos de socios debajo del resumen, en solo lectura y orden Préstamos y Productos', () => {
+    const section = container.querySelector('.finance-funds-overview')!;
+    expect(section).toBeTruthy();
+    expect(section.previousElementSibling?.classList.contains('finance-category-grid')).toBe(true);
+    expect(section.nextElementSibling?.classList.contains('finance-layout')).toBe(true);
+    expect(section.querySelectorAll('.finance-fund-card')).toHaveLength(3);
+    const first = section.querySelector('.finance-fund-card')!;
+    expect(first.textContent).toContain('Alex');
+    const funds = [...first.querySelectorAll('.finance-fund-row')].map((row) => row.textContent);
+    expect(funds[0]).toContain('Préstamos');
+    expect(funds[1]).toContain('Productos');
+    expect(section.querySelectorAll('button')).toHaveLength(0);
+    expect(section.textContent).toContain('L 5,000.00');
+  });
+
   it('muestra 3000 como L 1,000.00 y se actualiza inmediatamente', async () => {
     const input = container.querySelector('.distribution-form input[type="number"]') as HTMLInputElement; const output = container.querySelector('.distribution-share output') as HTMLOutputElement;
     expect(output.textContent).toBe('L 0.00'); expect(output instanceof HTMLInputElement).toBe(false);

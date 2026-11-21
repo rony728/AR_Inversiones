@@ -49,6 +49,14 @@ test('avanza la próxima fecha un mes desde el pago cuando queda capital', () =>
   assert.equal(nextPaymentDateAfterPayment('2026-09-11', 0), null);
 });
 
+test('un pago solo de interés usa la fecha pactada y no la fecha tardía o anticipada', () => {
+  assert.equal(nextPaymentDateAfterPayment('2026-11-21', 2000, '2026-11-20'), '2026-12-20');
+  assert.equal(nextPaymentDateAfterPayment('2026-11-20', 2000, '2026-11-20'), '2026-12-20');
+  assert.equal(nextPaymentDateAfterPayment('2026-11-19', 2000, '2026-11-20'), '2026-12-20');
+  assert.equal(nextPaymentDateAfterPayment('2026-11-21', 0, '2026-11-20'), null);
+  assert.equal(nextPaymentDateAfterPayment('2026-11-21', 1900), '2026-12-21');
+});
+
 test('genera varios períodos simples con idempotencia SQL y límite seguro', async () => {
   const statements: string[] = [];
   const client = { query: async (sql: string) => { statements.push(sql); return { rows: sql.includes('INSERT INTO intereses_prestamo') ? [{ id: `interest-${statements.length}` }] : [] }; } };
