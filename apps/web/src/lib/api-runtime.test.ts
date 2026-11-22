@@ -29,6 +29,7 @@ describe('API activa en runtime', () => {
     await api('/catalogo/productos'); await apiBlob('/catalogo/productos/1/imagen');
     expect(request.mock.calls[0][0]).toBe('https://tests.example/api/v1/catalogo/productos');
     expect(request.mock.calls[1][0]).toBe('https://tests.example/api/v1/catalogo/productos/1/imagen');
+    expect(request.mock.calls[1][1]).toMatchObject({ cache: 'no-cache' });
   });
 
   it('Probar conexión consulta health sin cambiar el servidor activo', async () => {

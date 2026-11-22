@@ -15,7 +15,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
 export async function apiBlob(path: string): Promise<Blob> {
   const token = sessionStorage.getItem('ar-token');
-  const response = await fetch(`${getActiveApiBaseUrl()}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : undefined });
+  const response = await fetch(`${getActiveApiBaseUrl()}${path}`, { cache: 'no-cache', headers: token ? { Authorization: `Bearer ${token}` } : undefined });
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { message?: string };
     throw new Error(body.message ?? 'No se pudo cargar la imagen.');

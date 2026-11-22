@@ -567,3 +567,15 @@ Validación visual del usuario completada y publicación en producción autoriza
 - **Fuentes:** repositorio GitHub es la fuente principal; en el VPS está el árbol de despliegue separado sin `.git`. Las futuras reconstrucciones en VPS deben partir de los archivos fuentes de la versión publicada, no de una copia vieja.
 - **Migraciones SQL:** ninguna. **Datos:** sin cambios manuales ni reversión del pago de prueba del usuario.
 - **Validación previa:** 173 pruebas de API, 109 pruebas de frontend y compilaciones correctas.
+
+## 15. Corrección de caché de imágenes de productos — 2026-11-21
+
+- **Objetivo:** evitar que AR Inversiones muestre fotografías antiguas después de reemplazar imágenes compartidas con AR Accesorios directamente en PostgreSQL.
+- **Antecedente:** se exportaron 33 imágenes de `producto_imagenes`, se mejoraron externamente y se reemplazaron las 33 en producción con respaldo, transacción y 33 auditorías. Los 33 JPEG nuevos se verificaron por SHA-256 desde la ruta pública de AR Accesorios; los 12 productos sin imagen no se alteraron. Respaldo original: `/home/rony/exportaciones-ar/respaldo-pre-reimportacion-2026-11-21/` en el VPS.
+- **Diagnóstico:** `GET /catalogo/productos/:id/imagen` permite caché privada durante 86400 segundos; el frontend también conserva URL `blob:` en memoria. Aunque el registro de imagen cambia `updated_at`, la solicitud anterior reutilizaba la respuesta HTTP almacenada. AR Accesorios consulta la misma tabla con su propia ruta y política de caché, de ahí la diferencia observada.
+- **Archivos/módulos afectados:** `apps/web/src/lib/api.ts` y `apps/web/src/lib/api-runtime.test.ts`.
+- **Cambio aplicado:** `apiBlob` emplea `fetch` con `cache: 'no-cache'`, que revalida la respuesta HTTP y permite reutilización segura mediante ETag cuando corresponde. No elimina datos offline, tokens, ni la memoria de productos, y no altera las solicitudes JSON. La versión de imagen del catálogo sigue asociada a `imagen_actualizada_at`.
+- **Pruebas:** 8 pruebas específicas de API runtime, 109 pruebas del frontend y `npm run build` correctos.
+- **Despliegue:** publicación del frontend por GitHub Pages al enviar `main` usando `.github/workflows/deploy-pages.yml`; requiere confirmar éxito de Actions y comprobación del sitio publicado.
+- **Migraciones/configuración:** ninguna; no se reinicia ni se modifica la API, PostgreSQL o AR Accesorios.
+- **Validación funcional:** comprobar que al recargar AR Inversiones se muestran las nuevas imágenes; una sesión ya abierta puede conservar temporalmente los `blob:` anteriores hasta recargar.
