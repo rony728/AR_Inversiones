@@ -11,12 +11,14 @@ import { createPortal } from "react-dom";
 import {
   Boxes,
   Camera,
+  ChevronDown,
   Eye,
   FolderTree,
   ImagePlus,
   Pencil,
   Plus,
   Search,
+  SlidersHorizontal,
   Upload,
   X,
 } from "lucide-react";
@@ -167,6 +169,7 @@ export function ProductsPage() {
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [filters, setFilters] = useState<ProductFilters>(emptyProductFilters);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [sort, setSort] = useState<ProductSort>("producto");
   const [direction, setDirection] = useState<SortDirection>("asc");
   const [form, setForm] = useState<ProductForm>(emptyForm);
@@ -240,6 +243,14 @@ export function ProductsPage() {
     () => sortProducts(filterProducts(products, filters), sort, direction),
     [products, filters, sort, direction],
   );
+  const activeAdvancedFilters = [
+    filters.stock !== "all",
+    filters.categoryId !== "",
+    filters.status !== "all",
+    filters.stockValue !== "",
+    filters.costValue !== "",
+    filters.priceValue !== "",
+  ].filter(Boolean).length;
   const stockOptions = useMemo(
     () => uniqueNumericValues(products, "cantidad_disponible"),
     [products],
@@ -794,6 +805,18 @@ export function ProductsPage() {
               placeholder="Buscar por código, producto o categoría…"
             />
           </div>
+          <button
+            type="button"
+            className="secondary product-mobile-filter-toggle"
+            aria-expanded={mobileFiltersOpen}
+            aria-controls="product-advanced-filters"
+            onClick={() => setMobileFiltersOpen((open) => !open)}
+          >
+            <SlidersHorizontal size={17} />
+            Filtros{activeAdvancedFilters > 0 ? ` (${activeAdvancedFilters})` : ""}
+            <ChevronDown size={16} className={mobileFiltersOpen ? "expanded" : ""} />
+          </button>
+          <div className={`product-quick-filter-actions ${mobileFiltersOpen ? "is-open" : ""}`}>
           <div className="product-stock-quick">
             <button
               type="button"
@@ -824,8 +847,9 @@ export function ProductsPage() {
           >
             Limpiar filtros
           </button>
+          </div>
         </div>
-        <div className="product-filter-grid">
+        <div id="product-advanced-filters" className={`product-filter-grid ${mobileFiltersOpen ? "is-open" : ""}`}>
           <label>
             Categoría
             <select
@@ -898,7 +922,6 @@ export function ProductsPage() {
                 <th>Imagen</th>
                 <th>{sortableHeading("codigo", "Código")}</th>
                 <th>{sortableHeading("producto", "Producto")}</th>
-                <th>{sortableHeading("categoria", "Categoría")}</th>
                 <th className="number-cell">
                   {sortableHeading("cantidad", "Cantidad")}
                 </th>
@@ -908,7 +931,6 @@ export function ProductsPage() {
                 <th className="number-cell">
                   {sortableHeading("precio", "Precio")}
                 </th>
-                <th>{sortableHeading("estado", "Estado")}</th>
                 <th>Acciones</th>
               </tr>
             </thead>
@@ -924,7 +946,7 @@ export function ProductsPage() {
                 ))
               ) : (
                 <tr>
-                  <td className="empty-cell" colSpan={9}>
+                  <td className="empty-cell" colSpan={7}>
                     {loading
                       ? "Cargando productos…"
                       : "No hay productos que coincidan con los filtros."}
@@ -1050,7 +1072,6 @@ function ProductTableRow({
           <strong>{product.codigo ?? "Sin código"}</strong>
       </td>
       <td>{product.nombre}</td>
-      <td>{product.categoria ?? "Sin categoría"}</td>
       <td className={`number-cell ${stockClass(product)}`}>
         <span className="stock-badge">
           {Number(product.cantidad_disponible)}
@@ -1058,11 +1079,6 @@ function ProductTableRow({
       </td>
       <td className="number-cell">{formatMoney(product.costo_promedio)}</td>
       <td className="number-cell">{formatMoney(product.precio_venta)}</td>
-      <td>
-        <span className={`status ${product.activo ? "" : "status-inactive"}`}>
-          {product.activo ? "Activo" : "Inactivo"}
-        </span>
-      </td>
       <td>
         <ProductActions onView={onView} onEdit={onEdit} />
       </td>

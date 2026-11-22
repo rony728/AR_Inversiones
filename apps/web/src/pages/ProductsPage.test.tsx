@@ -106,10 +106,50 @@ describe('módulo Productos', () => {
     await act(async () => { clickByText(panel, 'Limpiar filtros'); }); expect(container.querySelectorAll('tbody tr')).toHaveLength(2); expect((panel.querySelector('[aria-label="Cantidad disponible"]') as HTMLSelectElement).value).toBe('');
   });
 
+  it('MEJ-006: los filtros compactos conservan selecciones y el catálogo queda después de buscar', async () => {
+    const panel = container.querySelector('.product-filter-panel')!;
+    const list = container.querySelector('.products-panel')!;
+    const toggle = panel.querySelector<HTMLButtonElement>('.product-mobile-filter-toggle')!;
+    expect(toggle).toBeTruthy();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.querySelector('.product-search input')).toBeTruthy();
+    expect(panel.querySelector('.product-filter-grid')?.classList.contains('is-open')).toBe(false);
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.querySelector('.product-filter-grid')?.classList.contains('is-open')).toBe(true);
+    await act(async () => setInput(panel.querySelector<HTMLSelectElement>('select')!, 'cat-b'));
+    expect(toggle.textContent).toContain('Filtros (1)');
+    expect(container.querySelector('tbody')!.textContent).toContain('Vaso');
+    expect(container.querySelector('tbody')!.textContent).not.toContain('Café');
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect((panel.querySelector('select') as HTMLSelectElement).value).toBe('cat-b');
+    await act(async () => toggle.click());
+    expect((panel.querySelector('select') as HTMLSelectElement).value).toBe('cat-b');
+    await act(async () => clickByText(panel, 'Limpiar filtros'));
+    expect(toggle.textContent).toBe('Filtros');
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
+  });
+
+  it('MEJ-007: la imagen del modal utiliza una clase específica sin alterar miniaturas', async () => {
+    await vi.waitFor(() => expect(container.querySelector('tbody img')).toBeTruthy());
+    await act(async () => clickByText(container.querySelectorAll('tbody tr')[1], 'Ver'));
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    await vi.waitFor(() => expect(dialog.querySelector<HTMLImageElement>('.product-detail-layout > img.product-image-large')).toBeTruthy());
+    expect(dialog.querySelector('.product-detail-layout > img')?.getAttribute('alt')).toBe('Imagen de Vaso');
+    expect(container.querySelectorAll('.products-table .product-image-thumb').length).toBe(2);
+    await act(async () => (dialog.querySelector('[aria-label="Cerrar detalle"]') as HTMLButtonElement).click());
+  });
+
   it('ordena columnas ascendente/descendente, muestra su estado y limpia el orden', async () => {
     const table = container.querySelector('table')!; const codes = () => [...table.querySelectorAll('tbody tr')].map((row) => row.children[1].textContent);
     const heading = (label: string) => table.querySelector(`button[aria-label^="${label}:"]`) as HTMLButtonElement;
-    for (const label of ['Código', 'Producto', 'Categoría', 'Cantidad', 'Costo promedio', 'Precio', 'Estado']) expect(heading(label)).toBeTruthy();
+    for (const label of ['Código', 'Producto', 'Cantidad', 'Costo promedio', 'Precio']) expect(heading(label)).toBeTruthy();
+    expect(heading('Categoría')).toBeNull();
+    expect(heading('Estado')).toBeNull();
+    expect(table.querySelectorAll('thead th')).toHaveLength(7);
+    expect(table.querySelectorAll('tbody tr:first-child td')).toHaveLength(7);
     expect(heading('Producto').getAttribute('aria-label')).toBe('Producto: ascendente'); expect(heading('Cantidad').textContent).toContain('↕');
     await act(async () => { heading('Precio').click(); }); expect(codes()).toEqual(['VAS-02', 'CAF-01']); expect(heading('Precio').textContent).toContain('↑');
     await act(async () => { heading('Precio').click(); }); expect(codes()).toEqual(['CAF-01', 'VAS-02']); expect(heading('Precio').getAttribute('aria-label')).toBe('Precio: descendente'); expect(heading('Precio').textContent).toContain('↓');

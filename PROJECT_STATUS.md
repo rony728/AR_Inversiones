@@ -579,3 +579,74 @@ Validación visual del usuario completada y publicación en producción autoriza
 - **Despliegue:** publicación del frontend por GitHub Pages al enviar `main` usando `.github/workflows/deploy-pages.yml`; requiere confirmar éxito de Actions y comprobación del sitio publicado.
 - **Migraciones/configuración:** ninguna; no se reinicia ni se modifica la API, PostgreSQL o AR Accesorios.
 - **Validación funcional:** comprobar que al recargar AR Inversiones se muestran las nuevas imágenes; una sesión ya abierta puede conservar temporalmente los `blob:` anteriores hasta recargar.
+
+## 16. Nuevas mejoras solicitadas — pendientes de autorización (2026-11-21)
+
+### MEJ-006 — Dar protagonismo al catálogo de Productos en móvil y ampliar fotografías en escritorio
+
+- **Estado:** IMPLEMENTADA, VALIDADA EN DELL Y AUTORIZADA PARA PRODUCCIÓN (2026-11-21). Despliegue mediante GitHub Pages; verificar resultado de Actions y web pública.
+- **Módulo:** Productos. Vista responsive del catálogo y tabla de escritorio.
+- **Problema en móvil (captura 1):** antes de la primera tarjeta de producto se despliega un panel muy alto: búsqueda, filtros rápidos, limpiar filtros y cinco selectores. El usuario tiene que desplazarse bastante para ver los productos; el catálogo queda relegado.
+- **Resultado esperado en móvil:** priorizar visualmente la búsqueda y la lista de productos. Mantener un control compacto y claramente visible **«Filtros»** que expanda o contraiga las opciones avanzadas (Categoría, Estado, Cantidad disponible, Costo promedio, Precio de venta y controles relacionados); por defecto deben estar contraídas en pantallas pequeñas. Conservar la búsqueda accesible sin expandir filtros. Mostrar el número de resultados y, de ser útil, un indicador cuando haya filtros activos y una acción para limpiarlos. No perder valores seleccionados al contraer/expandir; mantener la accesibilidad del control.
+- **Problema en escritorio (captura 3):** la imagen de cada fila mide aproximadamente 48 × 48 px y ocupa poco espacio frente a las columnas de datos. Los filtros de Categoría y Estado ya existen en la parte superior, y sus columnas de la tabla reducen espacio útil.
+- **Resultado esperado en escritorio:** aumentar de manera sensible la miniatura de cada producto en la tabla, manteniendo proporciones y sin deformar/recortar indebidamente las fotografías. Para liberar espacio, eliminar **solo de la tabla/listado de escritorio** las columnas «Categoría» y «Estado», conservando Código, Producto, Cantidad, Costo promedio, Precio de venta y Acciones, además de los filtros de categoría y estado situados arriba. Mantener accesibles categoría y estado en el detalle completo «Ver» y al editar. Conservar el ordenamiento para las columnas que permanezcan visibles.
+- **Vista móvil de tarjetas (captura 2):** conservar la información de los productos y las acciones Ver/Editar; la prioridad es que las tarjetas aparezcan mucho antes en pantalla. Evaluar un ligero aumento de la imagen de la tarjeta siempre que no retrase la visibilidad del listado; no confundir este ajuste con la ampliación obligatoria de miniaturas de la tabla de escritorio.
+- **Diagnóstico de lectura:** `apps/web/src/pages/ProductsPage.tsx` renderiza todo el panel de filtros antes del `products-panel` y define por separado la tabla desktop (`products-table` con columnas Categoría y Estado) y las tarjetas móviles (`product-mobile-cards`). `apps/web/src/styles.css` fija `.product-image-thumb` en 48 × 48 px y la tabla tiene `min-width:1180px`. Se requiere una modificación localizada del frontend y pruebas responsive; no se prevén migraciones ni cambios de API/BD.
+- **Criterios de aceptación:** en una pantalla estrecha (referencia: ancho ~390 px) se ven búsqueda y al menos el inicio del catálogo sin recorrer todo el formulario; «Filtros» abre/cierra todas las opciones y cada opción sigue funcionando; en escritorio se ven imágenes más grandes y no aparecen las columnas Categoría/Estado en la tabla, mientras ambos filtros y el detalle completo continúan disponibles; Ver/Editar, búsqueda, filtrado, paginación si existiera, ordenación, importes, stock y accesibilidad conservan el comportamiento. Ejecutar pruebas frontend, compilación y comprobación visual en móvil y escritorio antes de proponer despliegue.
+- **Implementación:** autorizada y aplicada al frontend en Dell; no se modificó backend ni datos. Producción queda sin cambios hasta autorización de despliegue.
+
+### MEJ-007 — Mostrar imágenes completas en la ventana de detalle de Productos
+
+- **Estado:** IMPLEMENTADA, VALIDADA EN DELL Y AUTORIZADA PARA PRODUCCIÓN (2026-11-21). Despliegue mediante GitHub Pages; verificar resultado de Actions y web pública.
+- **Módulo:** Productos → acción «Ver» → ventana/modal de detalle del producto, en escritorio y móvil.
+- **Problema observado:** ciertas fotografías aparecen recortadas dentro del área de imagen de AR Inversiones. En las capturas comparativas, «Otg Micro usb» y «Limpiaparabrisisas de casco de motocicleta» muestran contenido cortado en el modal administrativo; esas mismas imágenes aparecen completas en la ficha correspondiente de AR Accesorios.
+- **Resultado esperado:** mostrar la fotografía completa, preservando proporciones y sin cortar ninguna parte del producto ni de sus accesorios. Admitir espacios libres dentro del contenedor cuando la proporción de la fotografía no coincida con la del área disponible. Mantener imágenes nítidas, centradas, responsivas y sin deformaciones.
+- **Diagnóstico de lectura:** apps/web/src/pages/ProductsPage.tsx renderiza ProductImage con la opción large dentro del modal. apps/web/src/styles.css define la regla .product-image con object-fit:cover, y .product-image-large con aspect-ratio:4/3, max-width:320px y max-height:320px. Estas reglas explican el recorte visual de fotografías que no coinciden con 4:3. No hay evidencia de que el archivo original esté cortado, puesto que AR Accesorios lo muestra completo.
+- **Solución propuesta:** aplicar al visor de detalle una política visual de object-fit: contain, con contenedor de dimensiones adaptables y centrado. No cambiar globalmente el comportamiento de todas las miniaturas; limitar el ajuste al modal, respetando los placeholders. Coordinar con MEJ-006 para evitar reglas CSS contradictorias.
+- **Criterios de aceptación:** fotografías cuadradas, verticales y horizontales se ven completas en el detalle; verificar expresamente «Otg Micro usb» y «Limpiaparabrisas de casco de motocicleta» contra la tienda; sin distorsión ni desbordamiento del modal; conservar datos, botones y adaptación móvil/escritorio; probar imágenes ausentes y diferentes resoluciones. Ejecutar pruebas y compilación del frontend y comprobación visual antes de desplegar.
+- **Implementación:** autorizada y aplicada exclusivamente al modal de detalle en el frontend de Dell. Fotografías, API, PostgreSQL y AR Accesorios sin modificaciones. Despliegue a producción pendiente de autorización.
+
+
+## 17. Implementación y validación local de MEJ-006 y MEJ-007 (2026-11-21)
+
+- **Entorno:** Dell, repositorio `/home/rony/AR_Inversiones`; frontend local en puerto 5173, API de pruebas en puerto 3004. No se ha publicado a GitHub ni actualizado la producción del VPS.
+- **Respaldo anterior a la edición:** `/home/rony/backups/ar-inversiones/MEJ-006-007-20261121/pre-edition.tar.gz` y suma SHA-256 correspondiente; integridad comprobada.
+- **MEJ-006 (móvil):** búsqueda siempre visible y botón compacto `Filtros` con estado expandido/contraído, accesibilidad `aria-expanded` y `aria-controls`, indicador de filtros avanzados activos; grupos de filtros rápidos, selectores y acción «Limpiar filtros» inicialmente ocultos en ancho móvil. Se conservan los valores al colapsar y reabrir. El catálogo queda justo después de un panel de filtros reducido.
+- **MEJ-006 (escritorio):** miniaturas de tabla ampliadas de 48 × 48 px a 80 × 80 px y ajustadas con `object-fit:contain`. Eliminadas únicamente las columnas Categoría y Estado de la tabla; se conservan ambos filtros superiores, los datos del detalle y las acciones Ver/Editar. Se mantiene el ordenamiento de columnas visibles. Tabla adaptada a siete columnas.
+- **MEJ-007 (detalle):** únicamente el elemento de imagen grande en el modal utiliza `object-fit:contain` y relación 1:1. El contenido se muestra completo, centrado y sin deformación ni recorte, con adaptación móvil y sin alterar archivos de imágenes ni el editor.
+- **Archivos cambiados:** `apps/web/src/pages/ProductsPage.tsx`, `apps/web/src/pages/ProductsPage.test.tsx`, `apps/web/src/styles.css`, este documento.
+- **Pruebas:** 111 pruebas de frontend aprobadas en 25 archivos, incluidas pruebas nuevas de filtros colapsables, persistencia de selecciones y clase del visor; compilación TypeScript y Vite/PWA correcta.
+- **CSS en Chrome headless:** verificado a 500 px (mínimo admitido por el navegador headless en el entorno) que los filtros están ocultos por defecto y visibles al expandir; a 1440 px permanecen visibles; miniatura 80 × 80 px, imagen de detalle `contain` y relación 1:1. Se requieren pruebas visuales finales con productos reales en el navegador del usuario para validar las imágenes concretas y el punto de quiebre de 390 px.
+- **Cambios en API, PostgreSQL, VPS, AR Accesorios:** ninguno.
+- **Versionado y publicación:** no se realizó commit, push ni despliegue. La revisión y autorización de producción siguen siendo una fase separada.
+
+## 18. Sincronización de fotografías de productos en la base de pruebas (2026-11-21)
+
+- **Motivo:** tras implementar MEJ-006/MEJ-007, el usuario detectó que la base de pruebas del Dell seguía sirviendo las fotografías anteriores, pese a que producción y AR Accesorios ya mostraban las 33 imágenes mejoradas.
+- **Diagnóstico:** la copia de `ar_inversiones_pruebas` era anterior al reemplazo de fotografías en producción. Las 33 filas de `producto_imagenes` del Dell conservaban SHA-256 distintos a las 33 imágenes mejoradas locales. La producción del VPS contenía exactamente los 33 archivos nuevos y se comprobó su contenido real contra los hashes almacenados.
+- **Origen verificado:** `/home/rony/Imágenes-Productos-AR/productos-imagenes-2026-11-21/mejoradas/`, con 33 archivos JPEG cuyos nombres son UUID de productos. Se comparó un manifiesto ordenado (UUID, SHA-256 y tamaño) con la base del VPS: hash agregado idéntico `48bd01495486583fe4f95320eaf1890899f385f036423fbeab565aa133acefec`.
+- **Respaldo previo del Dell:** `/home/rony/backups/ar-inversiones/MEJ-006-007-20261121/ar_inversiones_pruebas_before_images_20261121.dump`, formato `pg_dump -Fc`, inventario legible por `pg_restore -l`, hash en `.dump.sha256`. Incluye la base completa de pruebas antes de reemplazar las fotografías.
+- **Operación:** en una sola transacción PostgreSQL se verificó que el conjunto de 33 UUID coincidiera exactamente y se actualizaron únicamente las 33 filas existentes de `public.producto_imagenes`: `contenido`, `tipo_mime`, `tamano_bytes` y `hash_sha256`; el trigger actualizó `updated_at`. No se importaron ni eliminaron productos y no se cambiaron otras tablas.
+- **Validación en PostgreSQL:** 33/33 imágenes coinciden con los archivos nuevos tanto por SHA-256 del contenido como por tamaño y MIME; 45 productos, 33 imágenes, 21 préstamos y 18 ventas conservados.
+- **Validación HTTP real:** se consultaron con autenticación las 33 rutas de imágenes de la API local `127.0.0.1:3004`; todas devolvieron HTTP 200 y bytes con SHA-256 idéntico a las imágenes mejoradas. La lista de catálogo devolvió 45 productos y 33 con `tiene_imagen=true`.
+- **Servicios:** la API de pruebas continuó operativa y el frontend local sigue en `http://localhost:5173/AR_Inversiones/`. No hubo reinicios, cambios de código por esta sincronización, commit, push ni despliegue. El VPS de producción y AR Accesorios permanecen intactos.
+- **Revisión en navegador:** recargar el frontend local antes de comparar los productos con la tienda para que se actualicen los `blob:` mantenidos en memoria. El frontend ya utiliza revalidación de imágenes mediante `cache:no-cache`.
+
+
+### Ajuste MEJ-006 — Fotografías de 96 × 96 px en escritorio (2026-11-21)
+
+- Aprobado por el usuario después de revisar las miniaturas de 80 × 80 px en el Dell.
+- Se aumentó solo la miniatura de la tabla de escritorio a **96 × 96 px** y el ancho de su celda de 104 a 120 px para mantener márgenes.
+- Se conserva `object-fit: contain`, sin recortes; no se altera el tamaño de las tarjetas móviles, la ventana de detalle, API ni base de datos.
+- Copia anterior del CSS en `/home/rony/backups/ar-inversiones/MEJ-006-007-20261121/styles-before-96px.css`.
+- Validar compilación, pruebas de frontend y estilos calculados en Chrome antes de proponer publicación.
+
+
+## 19. Publicación de MEJ-006 y MEJ-007 autorizada (2026-11-21)
+
+- **Autorización:** el usuario revisó escritorio y móvil con las fotografías ya sincronizadas y confirmó que ambas mejoras funcionan correctamente; solicitó pasar a producción.
+- **Cambios publicados:** únicamente `apps/web/src/pages/ProductsPage.tsx`, `apps/web/src/pages/ProductsPage.test.tsx`, `apps/web/src/styles.css` y este documento. En escritorio las miniaturas son **96 × 96 px** y el modal muestra las imágenes completas con `object-fit:contain`; en móvil los filtros son plegables.
+- **Verificación prepublicación:** `npm --prefix apps/web run build` correcto y **111/111 pruebas frontend** aprobadas en 25 archivos; `git diff --check` sin errores.
+- **Respaldo:** `/home/rony/backups/ar-inversiones/MEJ-006-007-20261121/pre-edition.tar.gz` (CSS y fuentes previas), `pre-release-main.bundle` (Git de versión anterior) y parche `MEJ-006-007-pre-release.patch`; hashes SHA-256 guardados en `release-files.sha256`.
+- **Despliegue:** publicar con commit y push a `main`, dejando que `.github/workflows/deploy-pages.yml` construya el frontend con `VITE_API_URL=https://api-ar-inversiones.rtdev.uk/api/v1`. Validar Actions y los paquetes CSS/JS HTTP públicos.
+- **Backend VPS, base PostgreSQL y AR Accesorios:** sin cambios, reinicios ni migraciones. El reemplazo anterior de 33 imágenes se realizó exclusivamente en la base de pruebas y no requiere ninguna actualización de producción (ya tiene las mismas 33 imágenes).
