@@ -650,3 +650,103 @@ Validación visual del usuario completada y publicación en producción autoriza
 - **Respaldo:** `/home/rony/backups/ar-inversiones/MEJ-006-007-20261121/pre-edition.tar.gz` (CSS y fuentes previas), `pre-release-main.bundle` (Git de versión anterior) y parche `MEJ-006-007-pre-release.patch`; hashes SHA-256 guardados en `release-files.sha256`.
 - **Despliegue:** publicar con commit y push a `main`, dejando que `.github/workflows/deploy-pages.yml` construya el frontend con `VITE_API_URL=https://api-ar-inversiones.rtdev.uk/api/v1`. Validar Actions y los paquetes CSS/JS HTTP públicos.
 - **Backend VPS, base PostgreSQL y AR Accesorios:** sin cambios, reinicios ni migraciones. El reemplazo anterior de 33 imágenes se realizó exclusivamente en la base de pruebas y no requiere ninguna actualización de producción (ya tiene las mismas 33 imágenes).
+
+## 20. MEJ-008 — Reinversión de utilidades por rubro (diseño previo, 2026-12-02)
+
+**Estado:** IMPLEMENTADA Y VERIFICADA EN EL ENTORNO DE PRUEBAS DEL DELL (2026-12-02). Pendiente de validación visual del usuario y autorización explícita para producción.
+
+### Necesidad y alcance
+
+- Permitir que las ganancias no distribuidas de un rubro (PRODUCTOS o PRESTAMOS) se reinviertan total o parcialmente, sin repartirlas a los tres socios.
+- En Finanzas, dentro de «Distribuir utilidad», proponer dos acciones/modos claramente distintos: **Distribuir entre socios** (comportamiento actual intacto) y **Reinvertir en el negocio** (nuevo).
+- Reinversión acepta cualquier monto monetario positivo con hasta dos decimales, incluido L 476.39, sin requisito de divisibilidad entre tres. No requiere seleccionar socios, fondos ni coberturas.
+- La operación es una **asignación/reclasificación de utilidad para reinversión**, no un nuevo gasto ni una salida física de dinero por sí misma. Por ello no debe alterar saldos de las custodias, ventas, préstamos, inventario ni el total de ingresos. La compra posterior de inventario u otra inversión seguirá registrada en su módulo habitual; no generar una compra ni transferencia implícita.
+- En el resumen de PRODUCTOS y PRESTAMOS, añadir «Reinvertido» debajo de «Ya distribuido» y antes de «Disponible para distribuir», mostrando el acumulado del rubro hasta la fecha consultada.
+- El disponible sigue acumulándose entre meses si no se reparte o reinvierte, y pasa a calcularse por rubro como `MAX(0, ganancia_operativa_acumulada - distribuido_acumulado - reinvertido_acumulado)`, conservando el tratamiento existente de las pérdidas de préstamo.
+- Registrar cada reinversión en actividad reciente del Dashboard, movimientos financieros y auditoría, con fecha, rubro, importe, observaciones y responsable de registro. No vincularla falsamente a un socio.
+- Ejemplo observado en el requerimiento: Productos con L 476.39 disponibles; reinvertir L 476.39 => L 476.39 reinvertido y L 0.00 disponible; reinvertir L 200.00 => L 200.00 reinvertido y L 276.39 disponible. Los ingresos, gastos y «Ya distribuido» permanecen iguales.
+
+### Hallazgos comprobados en código
+
+- `apps/api/src/modules/operations/profit-service.ts`: `getProfitSummary()` calcula ganancia y disponible por rubro, y actualmente solo descuenta distribuciones; aquí debe añadirse el agregado de reinversiones.
+- `apps/api/src/modules/operations/finance-service.ts`: `registerProfitDistribution()` y `distributionShareCents()` aplican la divisibilidad entre tres y consumen saldos de custodias, con coberturas. **No reutilizar esa función para reinvertir**.
+- `apps/api/src/modules/operations/routes.ts`: `POST /distribuciones` y `GET /finanzas/resumen`; conviene crear `POST /reinversiones` que ejecute una transacción y utilice el mismo bloqueo asesor `lockProfitDistributions()` para evitar doble asignación concurrente.
+- `apps/api/src/modules/operations/dashboard-service.ts`: actividad reciente se arma con varios `UNION ALL`; agregar `REINVERSION_UTILIDAD` con el mismo esquema de columnas.
+- `apps/web/src/pages/Finanzas.tsx`: formulario único de distribución y resumen de rubros; agregar selector de modo, validaciones específicas, monto disponible, simulación del saldo restante, confirmación explícita y resumen «Reinvertido».
+- Base actual: `distribuciones_utilidades` exige reparto exacto entre tres por restricción SQL; `movimientos_financieros.tipo` es enum y requiere registrar un valor para reinversión. No modificar ni relajar las restricciones de las distribuciones existentes.
+
+### Propuesta técnica
+
+1. Migración `017_profit_reinvestments.sql` (siguiente número disponible) que cree tabla `reinversiones_utilidades` con UUID, fecha, rubro `actividad_custodia`, monto `numeric(14,2) > 0`, observaciones, `created_by`, `created_at` e índice por rubro/fecha; agregar valor `REINVERSION_UTILIDAD` al enum `tipo_movimiento_financiero`. Verificar compatibilidad de `ALTER TYPE ... ADD VALUE` con su uso posterior en la transacción/migración.
+2. Servicio `registerProfitReinvestment()` separado: Zod (rubro, fecha, monto de 2 decimales, observaciones), bloqueo de utilidades, consultar disponible del rubro **dentro de la transacción**, rechazar importes fuera de rango, insertar reinversión y movimiento financiero con `socio_id NULL`, auditar y devolver restante; nunca mutar custodias.
+3. Exponer `POST /reinversiones`; no poner esta operación en la cola offline hasta contar con idempotencia de extremo a extremo. Requerir conexión al confirmar para no duplicar reinversiones.
+4. Ampliar `getProfitSummary()` con `reinvertido` y su descuento del disponible, tanto en PRODUCTOS como PRESTAMOS. Mantener `distribuido` sin cambios. El mismo cálculo impedirá repartir utilidades ya reinvertidas.
+5. Añadir movimiento `REINVERSION_UTILIDAD` a la actividad reciente y permitir su lectura normal en «Movimientos financieros». Preservar fechas, rubro, importe y observaciones. No inventar un socio responsable.
+6. Interfaz: elección «Distribuir» / «Reinvertir» dentro del panel actual, controles y validaciones por modo, vista previa «Disponible después de reinvertir» y confirmación. Mantener el flujo anterior de dividendos y sus tests.
+
+### Política obligatoria de datos actualizados para las pruebas
+
+- **Antes de programar/probar cambios**, crear un `pg_dump -Fc` NUEVO de `ar_inversiones` desde el VPS en el instante de la implementación (no usar el snapshot de noviembre).
+- Tomar también respaldo verificable de `ar_inversiones_pruebas` en el Dell antes de reemplazarlo; comprobar lista de objetos con `pg_restore -l` y SHA-256 de ambos respaldos.
+- Restaurar **exclusivamente** la copia del VPS sobre `ar_inversiones_pruebas` (con guardas explícitas del nombre de base y sin conexiones activas). Confirmar tablas, registros y hashes de fotografías; proteger secretos, no registrar la cadena DATABASE_URL.
+- Aplicar la migración y ejecutar las pruebas **solo** en la base clonada de pruebas. Nunca modificar datos del VPS de producción hasta aprobación del usuario.
+- Valores de lectura inspeccionados el 2026-12-02: producción: 50 tablas (~23 MB), 4 distribuciones y 125 movimientos financieros; pruebas: 50 tablas (~22 MB), 4 distribuciones y 124 movimientos. El clon deberá hacerse de nuevo al ejecutar y comprobar su coincidencia real.
+
+### Criterios de aceptación
+
+- Reinvertir completo/parcialmente cualquier importe de dos decimales, sin la regla de divisibilidad por tres (p.ej. L 476.39).
+- Disponible nunca negativo; dos reinversiones concurrentes no pueden superar el disponible; pago de utilidad ordinario sigue divisible entre tres y respeta reinversiones previas.
+- El resumen de cada rubro muestra exactamente `Ya distribuido`, `Reinvertido` y el nuevo disponible acumulado sin contar reinversiones como gastos.
+- Un registro de reinversión produce exactamente una operación de reinversión, un movimiento financiero correspondiente y auditoría; aparece en actividad reciente y puede consultarse históricamente por fecha.
+- El dinero **no se descuenta dos veces**: no cambia el saldo de custodias al reinvertir; compras o gastos posteriores siguen su lógica actual.
+- Pruebas de backend, SQL transaccional, frontend y PWA; casos de importe cero, exceso, centavos, concurrencia, fechas y ausencia de conexión; verificación en Dell con datos clonados antes de autorizar despliegue.
+
+**Criterio contable aprobado por el usuario:** reinvertir significa **reservar utilidad para seguir empleándola en el negocio**, sin transferir ni descontar dinero de las custodias. Las compras posteriores conservan sus registros habituales. Confirmación expresa el 2026-12-02.
+
+
+## 21. Implementación de MEJ-008 en pruebas (2026-12-02)
+
+**Resultado:** implementado y validado en el Dell. **No está publicado en producción.** No se ejecutaron commits, pushes, merges ni despliegues al VPS.
+
+### Actualización controlada de datos
+
+- Producción: volcado PostgreSQL 18 creado el 2026-12-02, almacenado en el VPS en `/home/rony/ar-inversiones-reinvestment-20261202/production-20261202.dump`, validado con `pg_restore -l` y SHA-256.
+- En Dell: copia del volcado `/home/rony/backups/ar-inversiones/MEJ-008-20261202/production-20261202.dump`; comprobado SHA-256 `0f8a4a5f07da13139a7288136ff3c00589a19bfca2a3ee5dff6a5b83aa20f551`.
+- Respaldo completo de la base de pruebas antes de restaurar: `/home/rony/backups/ar-inversiones/MEJ-008-20261202/test-before-refresh.dump`, con checksum; formato custom verificado.
+- La restauración del volcado de producción sobre **exclusivamente** `ar_inversiones_pruebas` se realizó con `pg_restore --clean --if-exists --schema=public --single-transaction --exit-on-error --no-owner --no-acl`, utilizando el usuario limitado `ar_inversiones`. El backend de pruebas se detuvo y reanudó durante la operación. Se comprobó 50 tablas, 125 movimientos financieros, 4 distribuciones y 33 imágenes; API de pruebas HTTP 200.
+- El volcado fue generado antes de la migración y la operación se aplicó **solo** en Dell; el esquema y datos del VPS no cambiaron.
+
+### Migración y aplicación
+
+- `database/migrations/017_profit_reinvestments.sql`: tabla `reinversiones_utilidades` (UUID, fecha, rubro, monto, observaciones, usuario, fecha de creación y clave idempotente única) y valor de enum `REINVERSION_UTILIDAD` para movimientos financieros. Se aplicó y verificó en `ar_inversiones_pruebas` (51 tablas, 0 reinversiones iniciales). La columna de idempotencia fue añadida al esquema de pruebas tras ajustar la migración, sin datos previos afectados.
+- `profit-service.ts`: añade `reinvertido` por rubro y por fecha, descontándolo del disponible junto a las distribuciones sin contabilizar como gasto.
+- `finance-service.ts`: validación monetaria estricta (centavos), fecha no futura, bloqueo transaccional compartido con distribución, protección contra sobreasignación, idempotencia por UUID, inserción única de reserva y movimiento financiero sin socio, auditoría y respuesta con restante. No modifica custodias.
+- `routes.ts`: POST `/reinversiones` autenticado y GET `/reinversiones` de lectura con el mecanismo normal de consulta.
+- `dashboard-service.ts`: muestra reinversiones en Actividad reciente del Dashboard, incluyendo fecha, rubro, monto y observaciones.
+- `Finanzas.tsx` y `styles.css`: dos modos en un mismo panel, **Distribuir entre socios** o **Reinvertir en el negocio**. La distribución existente conserva la regla exacta de tres partes; la reinversión no exige divisibilidad ni selección de socio, muestra restante estimado, fecha, observaciones y requiere una segunda confirmación. Sin cola offline: es necesaria conexión a la API. En las dos tarjetas del resumen se añadió `Reinvertido` debajo de `Ya distribuido`.
+
+### Verificaciones
+
+- Backend: compilación TypeScript correcta y **176/176 pruebas** aprobadas, incluidas pruebas nuevas de cálculo y PostgreSQL real.
+- Frontend: compilación TypeScript/Vite/PWA correcta y **113/113 pruebas** aprobadas, incluidas pruebas nuevas de los modos, confirmación, no divisibilidad, límites y ausencia de sincronización offline.
+- Integración PostgreSQL en transacción `ROLLBACK`: reinvertir los L 476.39 disponibles de PRODUCTOS deja disponible en L 0.00; no altera gastos, ganancia operativa, ya distribuido ni saldos de las seis custodias. Crea una reinversión, un movimiento financiero y auditoría; aparece en actividad reciente. Repetir la clave idempotente no crea nuevos movimientos. Otros intentos de reinvertir o repartir el mismo disponible se rechazan. Préstamos admite L 1.01 sin división entre tres.
+- API HTTP de pruebas: `GET /finanzas/resumen` autenticado HTTP 200; monto excesivo y más de dos decimales rechazados HTTP 422. Base comprobada al finalizar: **0 reinversiones, 0 movimientos y 0 auditorías de reinversión persistentes**.
+- Datos reales del snapshot: PRODUCTOS, 30/11/2026, disponible L 476.39; PRÉSTAMOS, 02/12/2026, disponible L 7,515.00.
+- Servicios de prueba: API `127.0.0.1:3004`, frontend `http://localhost:5173/AR_Inversiones/`. Producción y AR Accesorios permanecen sin modificaciones.
+
+### Siguiente control
+
+Revisión del usuario en el navegador del Dell, especialmente los dos modos y la reinversión con fecha de noviembre. **No registrar una reinversión definitiva de L 476.39 durante pruebas salvo autorización expresa**; al realizar ensayos operativos usar importes reversibles en copia de prueba y respaldar antes. Despliegue de producción solo con autorización posterior, respaldando nuevamente el VPS y comprobando la compatibilidad de la migración 017.
+
+## 22. Publicación autorizada MEJ-008 en producción — 2026-12-02
+
+- **Autorización:** el usuario validó MEJ-008 en el Dell y autorizó producción, advirtiendo expresamente que hubo operaciones nuevas desde el clon del 2 de diciembre. **No** restaurar la base de pruebas ni el volcado anterior en producción.
+- **Verificación de datos frescos:** producción al inicio del despliegue tenía 50 tablas, 133 movimientos financieros, 6 distribuciones, 45 productos y 21 préstamos (antes de la migración). La copia de pruebas usada para desarrollar tenía 125 movimientos y 4 distribuciones. Se conservaron todos los registros nuevos.
+- **Respaldo nuevo obligatorio:** `/home/rony/ar-inversiones-mej008-release-20261202/production-before-mej008.dump`, tomado de la base activa justo antes de la migración; comprobado `pg_restore -l` y SHA-256 junto con los cuatro archivos ejecutables anteriores del backend en `SHA256SUMS`.
+- **Migración 017 en producción:** aplicada desde artefacto con hash validado; añade tabla `reinversiones_utilidades` y valor enum `REINVERSION_UTILIDAD`. Verificación tras aplicación: 51 tablas, 133 movimientos, 6 distribuciones, 45 productos, 21 préstamos, 0 reinversiones. No se eliminó ni sustituyó ninguna tabla existente.
+- **API:** instalados únicamente `finance-service.js`, `profit-service.js`, `routes.js` y `dashboard-service.js` de la compilación probada en Dell. Los hashes SHA-256 de los cuatro módulos se verificaron en VPS, se reinició exclusivamente PM2 `ar-inversiones-api` (puerto 3002), estado `online` y salud local/pública HTTP 200.
+- **Consultas de solo lectura:** `GET /finanzas/resumen?hasta=2026-12-02`, `/dashboard?desde=2026-12-01&hasta=2026-12-02`, `/reinversiones?limit=5`: HTTP 200 autenticado. A la fecha de la consulta, Productos presenta `distribuido=L 2,169.00`, `disponible=L 2.39`, Préstamos `distribuido=L 15,405.00`, `disponible=L 0.00`; `reinvertido=L 0.00` en ambos. Las distribuciones posteriores a la copia de pruebas redujeron considerablemente la utilidad disponible; no asumir que L 476.39 todavía pueden reinvertirse.
+- **Operaciones comerciales:** no se registró ninguna reinversión ni se modificaron manualmente custodias, préstamos, ventas, inventario o distribuciones. Los 133 movimientos y 6 distribuciones quedaron preservados tras la migración.
+- **Frontend:** publicar esta revisión con commit/push a `main`, activar GitHub Pages con `.github/workflows/deploy-pages.yml`, verificar `build`, `deploy`, HTML y paquetes JS/CSS públicos. **No** modificar la configuración de API del frontend: debe utilizar la URL de producción.
+- **Pruebas previas:** backend 176/176, frontend 113/113, integración PostgreSQL de reinversión con `ROLLBACK`, idempotencia y validación de centavos.
+- **Repositorio del VPS:** existe clon de fuentes en `/home/rony/src/AR_Inversiones`; sincronizar los cuatro archivos TypeScript de esta revisión al finalizar, para impedir futuras recompilaciones con código obsoleto.

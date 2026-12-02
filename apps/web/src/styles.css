@@ -559,3 +559,12 @@ td { color: var(--text-main); }
 @media (max-width: 480px) {
   .product-filter-grid.is-open { grid-template-columns: 1fr; }
 }
+
+
+/* MEJ-008: decisión explícita entre reparto de utilidades y reserva para reinversión. */
+.profit-action-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.profit-action-choice button { min-width: 0; padding: 11px 8px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--surface, #fff); color: var(--text-main); font-weight: 600; cursor: pointer; }
+.profit-action-choice button.selected { border-color: #0783b3; background: #e8f5fa; color: #075a7d; }
+.finance-reinvest-hint { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+.finance-reinvest-confirm { padding: 12px; background: #fff9ed; border: 1px solid #d5a74f; border-radius: 8px; font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+@media (max-width: 480px) { .profit-action-choice { grid-template-columns: 1fr; } }

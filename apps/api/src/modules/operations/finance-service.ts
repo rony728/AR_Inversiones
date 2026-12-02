@@ -40,6 +40,85 @@ export const distributionInput = z.object({
     .default([]),
 });
 
+export const reinvestmentInput = z.object({
+  rubro: z.enum(["PRODUCTOS", "PRESTAMOS"]),
+  fecha: z.string().date().default(() => new Date().toISOString().slice(0, 10)),
+  claveIdempotencia: uuid,
+  monto: z.coerce.number().finite().positive().refine(
+    (value) => Number.isSafeInteger(Math.round(value * 100)) &&
+      Math.abs(value * 100 - Math.round(value * 100)) < 0.000001,
+    "El monto debe tener como máximo dos decimales.",
+  ),
+  observaciones: z.string().trim().max(2000).optional(),
+});
+
+export async function registerProfitReinvestment(
+  client: PoolClient,
+  input: z.infer<typeof reinvestmentInput>,
+  userId?: string,
+) {
+  if (input.fecha > new Date().toISOString().slice(0, 10))
+    throw new AppError(422, "No se permiten reinversiones con fecha futura.", "FUTURE_REINVESTMENT_DATE");
+
+  const amountCents = toCents(input.monto);
+  await lockProfitDistributions(client);
+  const existing = await client.query<{
+    id: string; rubro: string; fecha: string | Date; monto: string;
+    observaciones: string | null;
+  }>("SELECT id,rubro,fecha,monto,observaciones FROM reinversiones_utilidades WHERE clave_idempotencia=$1", [input.claveIdempotencia]);
+  if (existing.rows[0]) {
+    const prior = existing.rows[0];
+    const date = prior.fecha instanceof Date ? prior.fecha.toISOString().slice(0, 10) : prior.fecha;
+    if (prior.rubro !== input.rubro || date !== input.fecha ||
+        toCents(Number(prior.monto)) !== amountCents ||
+        (prior.observaciones ?? "") !== (input.observaciones ?? "")) {
+      throw new AppError(409, "Clave de operación ya utilizada con datos diferentes.", "IDEMPOTENCY_CONFLICT");
+    }
+    return { id: prior.id, rubro: prior.rubro, monto: prior.monto, repetida: true };
+  }
+  const profit = await getAvailableProfit(client, input.fecha, input.rubro);
+  const current = await getAvailableProfit(client, new Date().toISOString().slice(0, 10), input.rubro);
+  if (amountCents > profit.availableCents || amountCents > current.availableCents) {
+    throw new AppError(422, "La reinversión supera la utilidad disponible.", "INSUFFICIENT_AVAILABLE_PROFIT");
+  }
+
+  const result = await client.query<{ id: string }>(
+    `INSERT INTO reinversiones_utilidades (fecha,rubro,monto,observaciones,created_by,clave_idempotencia)
+     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [input.fecha, input.rubro, money(amountCents), input.observaciones || null, userId ?? null, input.claveIdempotencia],
+  );
+  const id = result.rows[0].id;
+  await client.query(
+    `INSERT INTO movimientos_financieros
+     (tipo,fecha,monto,socio_id,referencia_tipo,referencia_id,descripcion)
+     VALUES ('REINVERSION_UTILIDAD',$1,$2,NULL,'REINVERSION_UTILIDAD',$3,$4)`,
+    [input.fecha, money(amountCents), id,
+      `Reinversión de utilidades de ${input.rubro}${input.observaciones ? " · " + input.observaciones : ""}`],
+  );
+  const remainingCents = profit.availableCents - amountCents;
+  await writeAudit(client, {
+    usuarioId: userId,
+    entidadTipo: "reinversion_utilidad",
+    entidadId: id,
+    accion: "CONFIRMAR",
+    nuevos: {
+      rubro: input.rubro,
+      fecha: input.fecha,
+      monto: money(amountCents),
+      utilidadDisponibleAntes: money(profit.availableCents),
+      utilidadRestante: money(remainingCents),
+      observaciones: input.observaciones ?? null,
+    },
+  });
+  return {
+    id,
+    rubro: input.rubro,
+    monto: money(amountCents),
+    utilidadDisponibleAntes: money(profit.availableCents),
+    utilidadRestante: money(remainingCents),
+  };
+}
+
 type Custody = { id: string; socio_id: string; actividad?: ProfitCategory; saldo_actual: string };
 
 async function lockCustodies(client: PoolClient, ids: string[]) {

@@ -17,7 +17,7 @@ describe('vista previa de distribución de utilidad', () => {
   let container: HTMLDivElement; let root: ReturnType<typeof createRoot>;
   beforeEach(async () => {
     vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true);
-    apiMock.mockImplementation(async (path: string) => path === '/catalogo/socios' ? { data: partners } : path.startsWith('/finanzas/resumen') ? { data: [{ rubro: 'PRODUCTOS', ingresos: '5000', costos: '0', gastos: '0', perdidas: '0', distribuido: '0', gananciaOperativa: '5000', disponible: '5000' }, { rubro: 'PRESTAMOS', ingresos: '0', costos: '0', gastos: '0', perdidas: '0', distribuido: '0', gananciaOperativa: '0', disponible: '0' }] } : path === '/movimientos-financieros' ? { data: [] } : path === '/distribuciones' ? { data: { id: 'distribution-1' } } : Promise.reject(new Error(`Ruta inesperada: ${path}`)));
+    apiMock.mockImplementation(async (path: string) => path === '/catalogo/socios' ? { data: partners } : path.startsWith('/finanzas/resumen') ? { data: [{ rubro: 'PRODUCTOS', ingresos: '5000', costos: '0', gastos: '0', perdidas: '0', distribuido: '0', gananciaOperativa: '5000', disponible: '5000' }, { rubro: 'PRESTAMOS', ingresos: '0', costos: '0', gastos: '0', perdidas: '0', distribuido: '0', gananciaOperativa: '0', disponible: '0' }] } : path === '/movimientos-financieros' ? { data: [] } : path === '/distribuciones' ? { data: { id: 'distribution-1' } } : path === '/reinversiones' ? { data: { id: 'reinvestment-1' } } : Promise.reject(new Error(`Ruta inesperada: ${path}`)));
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); await act(async () => root.render(<Finanzas />)); await flush();
   });
   afterEach(async () => { await act(async () => root.unmount()); container.remove(); apiMock.mockReset(); vi.restoreAllMocks(); });
@@ -50,6 +50,49 @@ describe('vista previa de distribución de utilidad', () => {
     expect(distributionSharePreview('100.02')).toEqual({ amount: 33.34, divisible: true }); expect(distributionSharePreview('100')).toEqual({ amount: 0, divisible: false });
     const input = container.querySelector('.distribution-form input[type="number"]') as HTMLInputElement; await act(async () => setInput(input, '100.02')); expect(container.querySelector('.distribution-share output')?.textContent).toBe('L 33.34');
     await act(async () => setInput(input, '100')); expect(container.querySelector('.distribution-share output')?.textContent).toBe('No divisible exactamente');
+  });
+
+  it('MEJ-008: presenta Reinvertido y reserva importes no divisibles entre tres sin repartir fondos', async () => {
+    const form = container.querySelector('.distribution-form') as HTMLFormElement;
+    const button = [...form.querySelectorAll('button')].find((b) => b.textContent === 'Reinvertir en el negocio')!;
+    expect(button).toBeTruthy();
+    expect(container.querySelectorAll('.finance-category-grid .net-result')).toHaveLength(2);
+    expect(container.querySelector('.finance-category-grid')?.textContent).toContain('Reinvertido');
+    await act(async () => button.click());
+    const amount = form.querySelector('input[type="number"]') as HTMLInputElement;
+    await act(async () => setInput(amount, '476.39'));
+    expect(form.textContent).toContain('Disponible después de reinvertir');
+    expect(form.textContent).toContain('L 4,523.61');
+    expect(form.textContent).not.toContain('No divisible exactamente');
+    expect(form.querySelector('.distribution-share output')?.textContent).toBe('L 4,523.61');
+    expect(form.querySelectorAll('.distribution-summary')).toHaveLength(0);
+    await act(async () => form.requestSubmit());
+    expect(apiMock.mock.calls.some(([path]) => path === '/reinversiones')).toBe(false);
+    expect(form.textContent).toContain('¿Confirmar la reserva de L 476.39');
+    await act(async () => form.requestSubmit());
+    await flush();
+    const requests = apiMock.mock.calls.filter(([path]) => path === '/reinversiones');
+    expect(requests).toHaveLength(1);
+    const payload = JSON.parse(requests[0][1].body);
+    expect(payload.rubro).toBe('PRODUCTOS');
+    expect(payload.monto).toBe(476.39);
+    expect(payload.claveIdempotencia).toMatch(/^[0-9a-f-]{36}$/);
+    expect(container.textContent).toContain('Reinversión de utilidad registrada.');
+    expect((form.querySelector('input[type="number"]') as HTMLInputElement).value).toBe('');
+  });
+
+  it('MEJ-008: no encola reinversiones sin conexión ni admite montos mayores al saldo', async () => {
+    const form = container.querySelector('.distribution-form') as HTMLFormElement;
+    await act(async () => [...form.querySelectorAll('button')].find((b) => b.textContent === 'Reinvertir en el negocio')!.click());
+    const amount = form.querySelector('input[type="number"]') as HTMLInputElement;
+    await act(async () => setInput(amount, '5000.01'));
+    expect(form.querySelector('.distribution-share output')?.textContent).toBe('Revisa el monto');
+    expect(form.querySelector<HTMLButtonElement>('button.primary')?.disabled).toBe(true);
+    await act(async () => setInput(amount, '1.01'));
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    await act(async () => form.requestSubmit());
+    expect(container.textContent).toContain('requieren conexión');
+    expect(apiMock.mock.calls.some(([path]) => path === '/reinversiones')).toBe(false);
   });
 
   it('conserva el payload y comportamiento de confirmación existente', async () => {

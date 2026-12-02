@@ -9,6 +9,7 @@ export type CategoryProfit = {
   gastos: string;
   perdidas: string;
   distribuido: string;
+  reinvertido: string;
 };
 
 export function categoryOperatingProfitCents(row: CategoryProfit) {
@@ -22,7 +23,8 @@ export function categoryOperatingProfitCents(row: CategoryProfit) {
 export function categoryAvailableProfitCents(row: CategoryProfit) {
   return Math.max(
     0,
-    categoryOperatingProfitCents(row) - toCents(Number(row.distribuido)),
+    categoryOperatingProfitCents(row) - toCents(Number(row.distribuido)) -
+      toCents(Number(row.reinvertido)),
   );
 }
 
@@ -43,7 +45,8 @@ export async function getProfitSummary(
       CASE WHEN r.rubro='PRODUCTOS' THEN COALESCE((SELECT sum(total-ganancia_total) FROM ventas WHERE estado='CONFIRMADO' AND fecha::date<=$1),0) ELSE 0 END AS costos,
       COALESCE((SELECT sum(monto) FROM gastos WHERE estado='CONFIRMADO' AND rubro=r.rubro AND fecha<=$1),0) AS gastos,
       CASE WHEN r.rubro='PRESTAMOS' THEN COALESCE((SELECT sum(capital_declarado) FROM prestamos_incobrables WHERE fecha_declaracion<=$1),0) ELSE 0 END AS perdidas,
-      COALESCE((SELECT sum(utilidad_total) FROM distribuciones_utilidades WHERE rubro=r.rubro AND fecha<=$1),0) AS distribuido
+      COALESCE((SELECT sum(utilidad_total) FROM distribuciones_utilidades WHERE rubro=r.rubro AND fecha<=$1),0) AS distribuido,
+      COALESCE((SELECT sum(monto) FROM reinversiones_utilidades WHERE rubro=r.rubro AND fecha<=$1),0) AS reinvertido
     FROM rubros r`,
     [throughDate],
   );
